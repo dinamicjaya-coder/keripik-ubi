@@ -1,0 +1,387 @@
+import React, { useState, useMemo, useEffect } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { ShoppingCart, X, Search, Truck, CreditCard, Phone } from "lucide-react";
+
+/*
+  RismaShop — Professional single-file React component
+  - TailwindCSS required in the host project
+  - Framer Motion for animations
+  - lucide-react for icons (or swap for other icon sets)
+
+  Features implemented:
+  - Modern, responsive layout (hero, product grid, filters, search)
+  - Accessible cart drawer and checkout modal with form validation
+  - Local state simulating product data; easy to replace with API calls
+  - Order via WhatsApp (pre-filled message) and placeholder for online payment
+  - Small performance touches: memoized totals, debounced search
+  - Clear spots marked "REPLACE_ME" for real data (images, WA number, API)
+
+  How to use:
+  - Put this file into a React project configured with Tailwind.
+  - Install dependencies: framer-motion, lucide-react
+  - Replace placeholders (images, contact number) before going live.
+*/
+
+// ---------- Mock product data (replace or fetch from your backend) ----------
+const PRODUCTS = [
+  {
+    id: "ubi-original",
+    title: "Keripik Ubi Original",
+    price: 18000,
+    weight: "100g",
+    img: "REPLACE_ME_IMAGE_URL_1",
+    tags: ["original", "renyah"],
+    desc: "Keripik ubi tipis, goreng garing, tanpa pengawet.",
+  },
+  {
+    id: "ubi-pedas",
+    title: "Keripik Ubi Pedas",
+    price: 20000,
+    weight: "100g",
+    img: "REPLACE_ME_IMAGE_URL_2",
+    tags: ["pedas"],
+    desc: "Bumbu pedas bercitarasa lokal — mantap untuk yang suka pedas.",
+  },
+  {
+    id: "ubi-manis",
+    title: "Keripik Ubi Manis",
+    price: 19000,
+    weight: "100g",
+    img: "REPLACE_ME_IMAGE_URL_3",
+    tags: ["manis"],
+    desc: "Manis natural, cocok untuk anak-anak dan keluarga.",
+  },
+  {
+    id: "ubi-keju",
+    title: "Keripik Ubi Keju",
+    price: 22000,
+    weight: "100g",
+    img: "REPLACE_ME_IMAGE_URL_4",
+    tags: ["keju"],
+    desc: "Lapisan keju gurih yang meleleh di mulut.",
+  },
+];
+
+function formatIDR(value) {
+  return value.toLocaleString("id-ID", { style: "currency", currency: "IDR" });
+}
+
+// Simple debounce hook
+function useDebounce(value, delay = 350) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(t);
+  }, [value, delay]);
+  return debounced;
+}
+
+export default function RismaShopProfessional() {
+  const [products] = useState(PRODUCTS);
+
+  // UI state
+  const [query, setQuery] = useState("");
+  const debouncedQuery = useDebounce(query);
+  const [filterTag, setFilterTag] = useState("all");
+  const [sortBy, setSortBy] = useState("popular");
+
+  // Cart state
+  const [cart, setCart] = useState({});
+  const [isCartOpen, setCartOpen] = useState(false);
+  const [isCheckoutOpen, setCheckoutOpen] = useState(false);
+
+  // Checkout form
+  const [customer, setCustomer] = useState({ name: "", phone: "", address: "" });
+
+  // derived values
+  const items = Object.values(cart);
+  const subtotal = useMemo(() => items.reduce((s, it) => s + it.product.price * it.qty, 0), [items]);
+  const shipping = subtotal > 0 ? 12000 : 0; // example flat shipping (replace with real logic)
+  const total = subtotal + shipping;
+
+  // Product filtering & sorting
+  const tags = useMemo(() => ["all", ...new Set(products.flatMap((p) => p.tags))], [products]);
+
+  const visibleProducts = useMemo(() => {
+    let list = products.slice();
+    if (filterTag !== "all") list = list.filter((p) => p.tags.includes(filterTag));
+    if (debouncedQuery) {
+      const q = debouncedQuery.toLowerCase().trim();
+      list = list.filter((p) => p.title.toLowerCase().includes(q) || p.desc.toLowerCase().includes(q));
+    }
+    if (sortBy === "price_asc") list.sort((a, b) => a.price - b.price);
+    if (sortBy === "price_desc") list.sort((a, b) => b.price - a.price);
+    // popular or default keep original order
+    return list;
+  }, [products, filterTag, debouncedQuery, sortBy]);
+
+  // Cart helpers
+  function addToCart(product, qty = 1) {
+    setCart((c) => {
+      const next = { ...c };
+      if (!next[product.id]) next[product.id] = { product, qty: 0 };
+      next[product.id].qty += qty;
+      return next;
+    });
+  }
+
+  function updateQty(pid, qty) {
+    setCart((c) => {
+      const next = { ...c };
+      if (!next[pid]) return next;
+      next[pid].qty = Math.max(1, qty);
+      return next;
+    });
+  }
+
+  function removeFromCart(pid) {
+    setCart((c) => {
+      const next = { ...c };
+      delete next[pid];
+      return next;
+    });
+  }
+
+  function clearCart() {
+    setCart({});
+  }
+
+  // Checkout — opens WhatsApp with prefilled message
+  function placeOrderViaWA(e) {
+    e?.preventDefault();
+    if (items.length === 0) return alert("Keranjang kosong");
+    if (!customer.name || !customer.phone || !customer.address) return alert("Lengkapi data pengiriman");
+
+    const summary = items.map((it) => `${it.product.title} x${it.qty} (${formatIDR(it.product.price)})`).join("%0A");
+    const message = encodeURIComponent(
+      `Halo Risma! Saya mau memesan:%0A${summary}%0A----------------%0ASubtotal: ${formatIDR(subtotal)}%0AShipping: ${formatIDR(shipping)}%0ATotal: ${formatIDR(total)}%0A%0ANama: ${customer.name}%0ANo WA: ${customer.phone}%0AAlamat: ${customer.address}`
+    );
+    const WA_NUMBER = "REPLACE_ME_WHATSAPP_NUMBER"; // e.g. 62812xxxx
+    const waUrl = `https://wa.me/${WA_NUMBER}?text=${message}`;
+    window.open(waUrl, "_blank");
+  }
+
+  // Small UX: close checkout when cart empties
+  useEffect(() => {
+    if (items.length === 0) {
+      setCheckoutOpen(false);
+    }
+  }, [items.length]);
+
+  return (
+    <div className="min-h-screen bg-gradient-to-b from-neutral-50 to-amber-50 text-slate-800">
+      {/* Header */}
+      <header className="bg-white shadow-sm">
+        <div className="container mx-auto px-6 py-4 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="rounded-lg w-12 h-12 bg-amber-600 flex items-center justify-center text-white font-bold text-lg">R</div>
+            <div>
+              <h1 className="text-lg font-extrabold">Keripik Ubi Risma</h1>
+              <p className="text-xs text-slate-500">Cemilan lokal — renyah & penuh rasa</p>
+            </div>
+          </div>
+
+          <div className="flex-1 max-w-2xl">
+            <label htmlFor="search" className="sr-only">Cari produk</label>
+            <div className="relative">
+              <input
+                id="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Cari "
+                className="w-full border rounded-full py-2 pl-10 pr-4 shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-300"
+                aria-label="Cari produk"
+              />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            </div>
+          </div>
+
+          <nav className="flex items-center gap-3">
+            <button className="hidden md:inline-flex items-center gap-2 text-sm px-3 py-2 rounded-lg hover:bg-amber-50">
+              <Truck size={16} /> Pengiriman
+            </button>
+            <button className="hidden md:inline-flex items-center gap-2 text-sm px-3 py-2 rounded-lg hover:bg-amber-50">
+              <CreditCard size={16} /> Pembayaran
+            </button>
+            <button onClick={() => setCartOpen(true)} className="relative bg-amber-600 text-white px-3 py-2 rounded-2xl shadow hover:shadow-lg flex items-center gap-2">
+              <ShoppingCart size={16} /> <span className="text-sm">Keranjang</span>
+              {items.length > 0 && <span className="ml-2 inline-block bg-white text-amber-600 rounded-full px-2 text-xs font-medium">{items.length}</span>}
+            </button>
+          </nav>
+        </div>
+      </header>
+
+      {/* Hero */}
+      <main className="container mx-auto px-6 py-8">
+        <section className="grid md:grid-cols-3 gap-8 items-center">
+          <div className="md:col-span-2">
+            <motion.h2 initial={{ y: 10, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="text-3xl md:text-4xl font-extrabold">
+              Cemilan lokal — Renyah, Otentik, dan Siap Jadi Favorit Keluarga
+            </motion.h2>
+            <p className="mt-3 text-slate-600">Pilihan varian: Original, Pedas, Manis, Keju. Diproduksi segar setiap hari dari ubi kualitas terbaik.</p>
+
+            <div className="mt-6 flex flex-wrap gap-2 items-center">
+              {tags.map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setFilterTag(t)}
+                  className={`px-3 py-1 rounded-full text-sm ${filterTag === t ? "bg-amber-600 text-white" : "bg-amber-50 text-amber-700"}`}
+                >
+                  {t === "all" ? "Semua" : t}
+                </button>
+              ))}
+
+              <div className="ml-auto flex items-center gap-2">
+                <label className="text-sm text-slate-500">Urutkan:</label>
+                <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="text-sm rounded-md border p-2">
+                  <option value="popular">Populer</option>
+                  <option value="price_asc">Harga: Rendah &uarr;</option>
+                  <option value="price_desc">Harga: Tinggi &darr;</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl p-6 bg-gradient-to-b from-amber-100 to-white shadow-lg">
+            <h3 className="font-semibold">Paket & Promo</h3>
+            <p className="mt-2 text-sm text-slate-600">Paket hemat isi 3 dengan diskon 10% dan gratis packing cantik.</p>
+            <div className="mt-4">
+              <button onClick={() => addToCart(products[0], 3)} className="w-full py-2 rounded-lg bg-amber-600 text-white">Tambah Paket Hemat</button>
+            </div>
+          </div>
+        </section>
+
+        {/* Product Grid */}
+        <section className="mt-10">
+          <h4 className="text-xl font-bold mb-4">Katalog Produk</h4>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {visibleProducts.map((p) => (
+              <motion.article key={p.id} whileHover={{ y: -6 }} transition={{ type: "spring", stiffness: 200 }} className="bg-white rounded-2xl p-4 shadow hover:shadow-lg flex flex-col">
+                <div className="aspect-[4/3] w-full overflow-hidden rounded-lg bg-slate-100">
+                  {/* Replace img src with real image URLs */}
+                  <img src={p.img} alt={p.title} className="w-full h-full object-cover" />
+                </div>
+                <div className="mt-3 flex-1">
+                  <h5 className="font-semibold">{p.title}</h5>
+                  <p className="text-xs text-slate-500 mt-1">{p.weight} • {p.tags.join(", ")}</p>
+                  <p className="mt-3 text-sm text-slate-600">{p.desc}</p>
+                </div>
+                <div className="mt-4 flex items-center gap-3">
+                  <div className="font-bold text-amber-700">{formatIDR(p.price)}</div>
+                  <button onClick={() => addToCart(p, 1)} className="ml-auto py-2 px-3 rounded-lg bg-amber-600 text-white">Tambah</button>
+                  <button onClick={() => { addToCart(p, 1); setCheckoutOpen(true); }} className="py-2 px-3 rounded-lg border">Beli</button>
+                </div>
+              </motion.article>
+            ))}
+          </div>
+        </section>
+
+        {/* Footer / Info */}
+        <footer className="mt-12">
+          <div className="bg-white p-6 rounded-2xl shadow flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div>
+              <h6 className="font-bold">Keripik Ubi Risma</h6>
+              <p className="text-sm text-slate-600">Produksi lokal — Jl. Contoh No. 12, Kota. Email: risma@contoh.com</p>
+            </div>
+            <div className="flex items-center gap-4">
+              <a href="https://wa.me/REPLACE_ME_WHATSAPP_NUMBER" target="_blank" rel="noreferrer" className="flex items-center gap-2">
+                <Phone size={16} /> <span className="text-sm">Hubungi via WhatsApp</span>
+              </a>
+              <a href="#" className="text-sm">Instagram</a>
+              <a href="#" className="text-sm">Facebook</a>
+            </div>
+          </div>
+        </footer>
+      </main>
+
+      {/* Cart Drawer */}
+      <AnimatePresence>
+        {isCartOpen && (
+          <motion.aside initial={{ x: 300 }} animate={{ x: 0 }} exit={{ x: 300 }} transition={{ type: "spring" }} className="fixed right-6 top-6 w-96 bg-white rounded-2xl shadow-xl p-6 z-50">
+            <div className="flex items-center justify-between">
+              <h4 className="font-bold">Keranjang</h4>
+              <button aria-label="Tutup" onClick={() => setCartOpen(false)}><X size={18} /></button>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              {items.length === 0 && <div className="text-sm text-slate-500">Keranjang kosong — tambahkan produk dulu.</div>}
+              {items.map((it) => (
+                <div key={it.product.id} className="flex items-center gap-3 border-b pb-3">
+                  <img src={it.product.img} alt={it.product.title} className="w-14 h-14 object-cover rounded-md" />
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between">
+                      <div className="font-medium">{it.product.title}</div>
+                      <div className="text-sm font-semibold">{formatIDR(it.product.price * it.qty)}</div>
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      <button onClick={() => updateQty(it.product.id, it.qty - 1)} className="px-2 py-1 border rounded">-</button>
+                      <div className="px-3">{it.qty}</div>
+                      <button onClick={() => updateQty(it.product.id, it.qty + 1)} className="px-2 py-1 border rounded">+</button>
+                      <button onClick={() => removeFromCart(it.product.id)} className="ml-auto text-sm text-red-500">Hapus</button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-4">
+              <div className="flex items-center justify-between text-sm text-slate-600">
+                <div>Subtotal</div>
+                <div className="font-bold">{formatIDR(subtotal)}</div>
+              </div>
+              <div className="flex items-center justify-between text-sm text-slate-600 mt-1">
+                <div>Ongkir</div>
+                <div className="font-bold">{formatIDR(shipping)}</div>
+              </div>
+
+              <div className="mt-4 flex gap-2">
+                <button onClick={() => { setCheckoutOpen(true); setCartOpen(false); }} className="flex-1 py-2 rounded-lg bg-amber-600 text-white">Checkout</button>
+                <button onClick={clearCart} className="py-2 px-3 border rounded-lg">Kosongkan</button>
+              </div>
+            </div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
+
+      {/* Checkout Modal */}
+      <AnimatePresence>
+        {isCheckoutOpen && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4">
+            <motion.form onSubmit={placeOrderViaWA} initial={{ y: 20 }} animate={{ y: 0 }} exit={{ y: 20 }} transition={{ type: "spring" }} className="bg-white rounded-2xl p-6 w-full max-w-lg">
+              <div className="flex items-center justify-between">
+                <h4 className="text-lg font-bold">Form Pemesanan</h4>
+                <button type="button" onClick={() => setCheckoutOpen(false)} aria-label="Tutup"><X size={18} /></button>
+              </div>
+
+              <div className="mt-4 grid gap-3">
+                <label className="text-sm">Nama</label>
+                <input required value={customer.name} onChange={(e) => setCustomer((s) => ({ ...s, name: e.target.value }))} className="p-3 border rounded-lg" placeholder="Nama lengkap" />
+
+                <label className="text-sm">Nomor WhatsApp</label>
+                <input required value={customer.phone} onChange={(e) => setCustomer((s) => ({ ...s, phone: e.target.value }))} className="p-3 border rounded-lg" placeholder="0812xxxx" />
+
+                <label className="text-sm">Alamat Lengkap</label>
+                <textarea required value={customer.address} onChange={(e) => setCustomer((s) => ({ ...s, address: e.target.value }))} className="p-3 border rounded-lg" placeholder="Alamat pengiriman lengkap" />
+
+                <div className="flex items-center justify-between">
+                  <div className="text-sm text-slate-600">Total</div>
+                  <div className="font-bold">{formatIDR(total)}</div>
+                </div>
+
+                <div className="flex gap-2">
+                  <button type="submit" className="flex-1 py-2 rounded-lg bg-green-600 text-white">Pesan via WhatsApp</button>
+                  <button type="button" onClick={() => alert('Fitur pembayaran online belum dihubungkan.')} className="py-2 px-3 rounded-lg border">Bayar Online</button>
+                </div>
+              </div>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Floating WA Button */}
+      <a href="https://wa.me/REPLACE_ME_WHATSAPP_NUMBER" target="_blank" rel="noreferrer" className="fixed left-6 bottom-6 p-3 rounded-full bg-emerald-500 text-white shadow-lg">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M21.7 4.3A11.9 11.9 0 0 0 12 0 11.9 11.9 0 0 0 2.3 4.3 11.86 11.86 0 0 0 0 12c0 2 0.5 3.9 1.5 5.6L0 24l6.7-1.5A11.9 11.9 0 0 0 12 24c3.2 0 6.2-1.2 8.5-3.5A11.9 11.9 0 0 0 24 12c0-1.9-.4-3.7-1.3-5.4z" fill="white"/></svg>
+      </a>
+    </div>
+  );
+}
